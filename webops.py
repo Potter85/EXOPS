@@ -7,11 +7,31 @@ from urllib.parse import urlsplit
 import exops as e
 import ops_watch as ow
 import telemetry as t
+import math
 
 HERE=Path(__file__).resolve().parent
 PORT=8765
 ORIGINS={f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}
 HOSTS={f'127.0.0.1:{PORT}',f'localhost:{PORT}'}
+
+def fuel_uplift(plan, snapshot):
+    """OFP ramp mass in kg, simulator FOB in kg; calculate only while on ground."""
+    unit=str(e.field(plan or {},'params','units') or '').strip().upper()
+    raw=e.field(plan or {},'fuel','plan_ramp')
+    try:
+        if isinstance(raw,bool) or raw is None: raise ValueError
+        target=float(raw)
+        if not math.isfinite(target) or target<=0 or target>10000000: raise ValueError
+        if unit in ('LBS','LB'): target*=0.45359237
+        elif unit not in ('KGS','KG'): raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        return {'status':'NO_OFP'}
+    fob=(snapshot or {}).get('fuel_kg')
+    if not (snapshot or {}).get('connected') or type(fob) not in (int,float) or not math.isfinite(fob) or fob<0:
+        return {'status':'NO_FOB','target_kg':target}
+    if (snapshot or {}).get('on_ground')!=1:
+        return {'status':'NOT_GROUND','target_kg':target,'fob_kg':fob}
+    return {'status':'READY','target_kg':target,'fob_kg':fob,'uplift_kg':max(0,target-fob),'excess_kg':max(0,fob-target)}
 
 class Operations:
     def __init__(self, xplane=None):
@@ -31,7 +51,7 @@ class Operations:
         with self.lock:
             if self.running(): raise e.Error('Operations already running.')
             e.load_config()
-            if not e.read_hoppie_token(): raise e.Error('Run ./exops set-hoppie first.')
+            if not e.read_hoppie_token(): raise e.Error('Run exops set-hoppie (or ./exops set-hoppie from a source checkout) first.')
             args=[sys.executable,'-u',str(HERE/'exops.py'),'live','--web-consent']
             for k,flag in [('ai','--ai'),('atc','--atc-watch'),('atis','--atis-watch'),('import','--import-ofp')]:
                 if opts.get(k): args.append(flag)
@@ -76,7 +96,7 @@ class Operations:
             plan={'summary':e.plan_summary(p),'points':ow.route_points(p),'imported':row[1] if row else None}
             if p: plan.update({'origin':e.value(p,'origin','icao_code'),'destination':e.value(p,'destination','icao_code'),'flight':e.planned_callsign(p),'pax':e.value(p,'weights','pax_count')})
             messages=db.execute('SELECT at,direction,callsign,body,status FROM messages ORDER BY id DESC LIMIT 50').fetchall()
-        return {'version':e.VERSION,'sim':s,'running':running,'watch':watch,'config':config,'plan':plan,'messages':messages,'logs':logs}
+        return {'version':e.VERSION,'sim':s,'running':running,'watch':watch,'config':config,'plan':plan,'fuel_uplift':fuel_uplift(p,s),'messages':messages,'logs':logs}
 
 
 class Server(ThreadingHTTPServer):
