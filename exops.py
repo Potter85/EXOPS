@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EXOPS 0.4.6-preview1 – simulation only, Python standard library."""
+"""EXOPS 0.4.7-preview3 – simulation only, Python standard library."""
 import argparse
 import contextlib
 import datetime as dt
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import fcntl
 import ops_watch as ow
 
-VERSION = '0.4.6-preview1'
+VERSION = '0.4.7-preview3'
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', Path.home()/'.config')) / 'exops'
 DATA = Path(os.environ.get('XDG_DATA_HOME', Path.home()/'.local/share')) / 'exops'
 SIMBRIEF = 'https://www.simbrief.com/api/xml.fetcher.php'
@@ -49,7 +49,7 @@ def request(url, params=None, post=False, timeout=15, local=False):
     query = urllib.parse.urlencode(params or {})
     if not post and query: url += '?' + query
     req = urllib.request.Request(url, data=query.encode() if post else None,
-        headers={'User-Agent': 'EXOPS/0.4.6-preview1 (flight simulation)', 'Accept': '*/*'})
+        headers={'User-Agent': 'EXOPS/0.4.7-preview3 (flight simulation)', 'Accept': '*/*'})
     opener = urllib.request.build_opener(NoRedirect(), *([urllib.request.ProxyHandler({})] if local else []))
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -103,10 +103,18 @@ class Store:
             private_dir(DATA); path=DATA/'exops.sqlite3'
         self.db=sqlite3.connect(path)
         self.db.executescript('CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY CHECK(id=1), imported TEXT, body TEXT); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, at TEXT, direction TEXT, callsign TEXT, body TEXT, status TEXT);')
-        self.db.execute('CREATE TABLE IF NOT EXISTS ai_turns (id INTEGER PRIMARY KEY, mission TEXT, at TEXT, question TEXT, answer TEXT)'); self.db.execute('CREATE TABLE IF NOT EXISTS techlog (id INTEGER PRIMARY KEY, at TEXT, airframe TEXT, body TEXT)'); self.db.commit()
+        self.db.execute('CREATE TABLE IF NOT EXISTS ai_turns (id INTEGER PRIMARY KEY, mission TEXT, at TEXT, question TEXT, answer TEXT)'); self.db.execute('CREATE TABLE IF NOT EXISTS techlog (id INTEGER PRIMARY KEY, at TEXT, airframe TEXT, body TEXT)'); self.db.execute('CREATE TABLE IF NOT EXISTS ofp_cache_meta (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT, boot_id TEXT)'); self.db.commit()
         if path != ':memory:': Path(path).chmod(0o600)
-    def save_plan(self,p):
-        with self.db: self.db.execute('INSERT OR REPLACE INTO plan VALUES (1,?,?)',(utc(),json.dumps(p)))
+    def save_plan(self,p,download_pdf=True):
+        import ofp_cache
+        imported=dt.datetime.now(dt.timezone.utc).isoformat(timespec='microseconds'); body=json.dumps(p)
+        with self.db: self.db.execute('INSERT OR REPLACE INTO plan VALUES (1,?,?)',(imported,body))
+        if download_pdf:
+            try:
+                if ofp_cache.replace(p,ofp_cache.revision(body,imported)):
+                    url=ofp_cache.pdf_url(p); fingerprint=hashlib.sha256(url.encode()).hexdigest()
+                    with self.db: self.db.execute('INSERT OR REPLACE INTO ofp_cache_meta VALUES (1,?,?)',(fingerprint,ofp_cache.boot_id()))
+            except OSError: pass # The plan is still saved if the optional PDF cannot be cached.
     def plan(self):
         row=self.db.execute('SELECT body FROM plan WHERE id=1').fetchone()
         return json.loads(row[0]) if row else None
@@ -140,7 +148,7 @@ def value(p,*keys):
 
 def fetch_plan(alias):
     key='userid' if re.fullmatch(r'\d{1,7}',alias) else 'username'
-    p=json_request(SIMBRIEF,{key:alias,'client':'EXOPS-0.4.6-preview1','json':'v2'})
+    p=json_request(SIMBRIEF,{key:alias,'client':'EXOPS-0.4.7-preview3','json':'v2'})
     if not isinstance(p,dict) or not field(p,'origin','icao_code') or not field(p,'destination','icao_code'):
         raise Error('Nessun OFP valido: controlla alias e genera un piano in SimBrief.')
     return p
@@ -358,8 +366,17 @@ def short_ai(text):
 class Dispatcher:
     def __init__(self,c,store,fetch=fetch_plan,snapshot=xp_snapshot,ai=None):
         self.c=c; self.store=store; self.fetch=fetch; self.snapshot=snapshot; self.ai=ai; self.ai_paused=False; self.watch=None; self.services=None; self.maintenance=None
-    def import_plan(self):
-        p=self.fetch(self.c['simbrief']); self.store.save_plan(p); return p
+    def import_plan(self,auto=False):
+        import ofp_cache
+        meta=self.store.db.execute('SELECT fingerprint,boot_id FROM ofp_cache_meta WHERE id=1').fetchone()
+        try: ofp_cache.clear()
+        except OSError: pass
+        p=self.fetch(self.c['simbrief'])
+        url=ofp_cache.pdf_url(p); current_boot=ofp_cache.boot_id()
+        same_as_previous=bool(meta and url and meta[0]==hashlib.sha256(url.encode()).hexdigest())
+        from_previous_boot=bool(meta and meta[1] and current_boot and meta[1]!=current_boot)
+        self.store.save_plan(p,download_pdf=not (auto and same_as_previous and from_previous_boot))
+        return p
     def reply(self,text):
         cmd=' '.join(text.upper().split()).rstrip('.?')
         cmd=COMMAND_ALIASES.get(cmd,cmd)
@@ -542,7 +559,7 @@ def live(c,store,enable_ai=False,import_now=False,atc_watch=False,atis_watch=Fal
     print(f'ATC WATCH {"ON" if atc_watch else "OFF"} / ATIS WATCH {"ON" if atis_watch else "OFF"}.')
     with single_instance():
         if import_now or (not web_consent and input('Hai generato il SimBrief del volo? Importarlo ora per OPS (non modifica FMS)? [s/N]: ').strip().lower() in ('s','si','sì','y','yes')):
-            try: print('IMPORTED. '+plan_summary(d.import_plan()))
+            try: print('IMPORTED. '+plan_summary(d.import_plan(auto=web_consent and import_now)))
             except Error as e:
                 if web_consent: raise Error('OFP import failed; operations not started. Saved OFP retained.') from e
                 print('OFP import failed: '+str(e))
@@ -582,7 +599,7 @@ def live(c,store,enable_ai=False,import_now=False,atc_watch=False,atis_watch=Fal
                         snap=xp_snapshot(); d.watch.tick(p,snap,mission)
                     except Error as e: print('WATCH: '+str(e),flush=True); auto.clear(); d.watch.pending.clear()
                 if web_consent:
-                    state={'pid':os.getpid(),'at':utc(),'atc_enabled':d.watch.atc_enabled,'atis_enabled':d.watch.atis_enabled,'ai_enabled':bool(d.ai and not d.ai_paused),'atc':d.watch.current_atc if d.watch.atc_enabled and d.services.cache.get('vatsim',(0,None))[1] is not None and time.monotonic()-d.services.cache.get('vatsim',(0,None))[0]<180 else [],'atis':[v for v in d.watch.seen_atis.values()] if d.watch.atis_enabled else []}
+                    state={'pid':os.getpid(),'at':utc(),'atc_enabled':d.watch.atc_enabled,'atis_enabled':d.watch.atis_enabled,'feed_status':d.watch.feed_status,'route_status':d.watch.route_status,'geo_ok':d.services.geo_ok,'ai_enabled':bool(d.ai and not d.ai_paused),'atc':d.watch.current_atc if d.watch.atc_enabled and d.services.cache.get('vatsim',(0,None))[1] is not None and time.monotonic()-d.services.cache.get('vatsim',(0,None))[0]<180 else [],'atis':[v for v in d.watch.seen_atis.values()] if d.watch.atis_enabled else []}
                     try:
                         tmp=DATA/'web-watch.tmp'; tmp.write_text(json.dumps(state)); tmp.chmod(0o600); tmp.replace(DATA/'web-watch.json')
                     except OSError: pass
@@ -678,7 +695,7 @@ def main():
         return
     if args.command=='check-hoppie': check_hoppie(c); return
     if args.command=='import-ofp':
-        plan=fetch_plan(c['simbrief']); store.save_plan(plan); print(plan_summary(plan))
+        plan=Dispatcher(c,store).import_plan(); print(plan_summary(plan))
     elif args.command=='live': live(c,store,args.ai,args.import_ofp,args.atc_watch,args.atis_watch,args.web_consent)
 
 if __name__=='__main__':

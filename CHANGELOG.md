@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.7 preview 3
+
+- Add an OFP PDF tab and a planned SID/STAR and runway summary.
+- Download the PDF to a private per-boot temporary location; replace it on a new OFP import.
+- Display current-sector estimates if the aircraft cannot be aligned with the imported route.
+- Preview: live simulator and PDF rendering require user testing; no Navigraph charts or automatic approach selection.
+
 ## 0.4.6 preview 1
 
 - Add a Debian package and application menu launcher.

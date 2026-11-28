@@ -43,6 +43,19 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(w.contains(geo['TEST'][0],(43,-2))); self.assertFalse(w.contains(geo['TEST'][0],(41,-2)))
         rows=w.controller_rows({'controllers':[station('TEST_CTR','CPDLC LOGON TEST'),station('FAR_CTR'),station('LEBB_TWR'),station('LIRF_APP')]},PLAN,SNAP,{},geo,{})
         self.assertEqual({r['callsign'] for r in rows},{'TEST_CTR','LEBB_TWR','LIRF_APP'})
+    def test_adria_current_position_when_aircraft_is_off_plan_route(self):
+        # VATSpy maps ADR_E to ADR-E; a controller is online even when the
+        # last imported OFP cannot be aligned with the aircraft's position.
+        mapping,_=w.fir_mapping('[FIRs]\nADR-E|Adria Radar (East)|ADR_E|ADR-E\n')
+        geo=w.polygons({'features':[poly('ADR-E',19,22,41,45)]})
+        snapshot={'latitude':43,'longitude':20,'groundspeed_mps':200}
+        result=w.controller_rows({'controllers':[station('ADR_E_CTR','Adria Radar / CPDLC - ADRE','130.550')]},PLAN,snapshot,mapping,geo,{})
+        self.assertEqual(len(result),1)
+        self.assertEqual((result[0]['callsign'],result[0]['cpdlc'],result[0]['distance_nm']),('ADR_E_CTR','ADRE',0))
+        self.assertIn('POSITION ONLY',result[0]['coverage'])
+        # Do not assert that a non-intersecting controller is on the route.
+        outside={'latitude':47,'longitude':23,'groundspeed_mps':200}
+        self.assertEqual(w.controller_rows({'controllers':[station('ADR_E_CTR')]},PLAN,outside,mapping,geo,{}),[])
     def test_multiple_airport_positions_and_sector_fallback(self):
         geo=w.polygons({'features':[poly('AREA',-3,0,42,44),poly('SECTOR',-3,-1,42,44)]})
         mapping={'TEST':{'AREA'},'TEST_N':{'SECTOR'}}

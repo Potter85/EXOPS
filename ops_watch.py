@@ -181,6 +181,10 @@ def contains(poly,p):
 def controller_rows(feed,plan,snapshot,mapping,geometry,airports):
     if not plan: return []
     pos=point(snapshot); route=remaining_samples(plan,pos)
+    # A missing/unaligned OFP route must not hide a sector containing the aircraft.
+    # This is a position-only estimate, never a prediction of the route ahead.
+    position_only=bool(pos and not route)
+    if position_only: route=[(0,pos)]
     dep=icao(plan.get('origin',{}).get('icao_code')); arr=icao(plan.get('destination',{}).get('icao_code'))
     deppt=point(plan.get('origin')) or airports.get(dep); arrpt=point(plan.get('destination')) or airports.get(arr)
     speed=float((snapshot or {}).get('groundspeed_mps') or 0)*1.943844; result=[]
@@ -202,7 +206,7 @@ def controller_rows(feed,plan,snapshot,mapping,geometry,airports):
             ds=[fir_hits[fid] for fid in ids if fir_hits[fid] is not None]
             if ds:
                 dist=min(ds); label='FIR AREA EST'
-                coverage='VATSPY PREFIX MATCH' if key==prefix else 'PARENT AREA ESTIMATE'
+                coverage=('POSITION ONLY · ' if position_only else '')+('VATSPY PREFIX MATCH' if key==prefix else 'PARENT AREA ESTIMATE')
         elif ap==dep and deppt and pos and distance(pos,deppt)<=60:
             dist=0; label='DEPARTURE'
         elif ap==arr and arrpt and pos:
@@ -288,10 +292,10 @@ class Services:
 class Watch:
     """One live session. Dedupe snapshots and queue only current notifications."""
     def __init__(self,services,atc=False,atis=False):
-        self.services=services; self.atc_enabled=atc; self.atis_enabled=atis; self.mission=None; self.seen_atc={}; self.current_atc=[]; self.seen_atis={}; self.pending={}; self.last_tick=-1e20
+        self.services=services; self.atc_enabled=atc; self.atis_enabled=atis; self.mission=None; self.seen_atc={}; self.current_atc=[]; self.seen_atis={}; self.pending={}; self.last_tick=-1e20; self.feed_status='PENDING'; self.route_status='PENDING'
     def reset(self,mission):
         if mission!=self.mission:
-            self.mission=mission; self.seen_atc.clear(); self.current_atc=[]; self.seen_atis.clear(); self.pending.clear(); self.last_tick=-1e20
+            self.mission=mission; self.seen_atc.clear(); self.current_atc=[]; self.seen_atis.clear(); self.pending.clear(); self.last_tick=-1e20; self.feed_status='PENDING'; self.route_status='PENDING'
     def enable(self,which,state):
         setattr(self,which+'_enabled',state)
         if not state:
@@ -309,11 +313,13 @@ class Watch:
         if now-self.last_tick<55: return
         self.last_tick=now
         feed=self.services.feed()
+        self.feed_status='OK' if feed is not None else 'UNAVAILABLE'
         if feed is None:
             self.current_atc=[]
             for k in list(self.pending):
                 if k[0]=='atc': self.pending.pop(k)
         if self.atc_enabled and feed is not None:
+            self.route_status='ALIGNED' if remaining_samples(plan,point(snapshot)) else 'POSITION_ONLY'
             rows=self.services.atc(plan,snapshot,feed); rows=rows if rows is not None else []
             self.current_atc=rows
             online={str(x.get('callsign','')).upper() for x in feed['controllers'] if isinstance(x,dict) and fresh(x)}

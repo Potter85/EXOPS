@@ -1,18 +1,30 @@
 """Local-only dashboard. No external JS, no credentials, no arbitrary command execution."""
-import contextlib, json, os, secrets, signal, subprocess, sys, threading, time
+import contextlib, hashlib, json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 import exops as e
 import ops_watch as ow
 import telemetry as t
 import math
+import ofp_cache
 
 HERE=Path(__file__).resolve().parent
 PORT=8765
 ORIGINS={f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}
 HOSTS={f'127.0.0.1:{PORT}',f'localhost:{PORT}'}
+
+def procedures(plan):
+    def get(*keys):
+        v=e.field(plan or {},*keys)
+        if not isinstance(v,str) or not v.strip() or v.strip().upper() in ('N/A','NONE','-'): return None
+        return v.strip()[:150]
+    return {'origin':get('origin','icao_code'),'departure_runway':get('origin','plan_rwy'),
+            'sid':get('general','sid_ident'),'sid_transition':get('general','sid_trans'),
+            'destination':get('destination','icao_code'),'arrival_runway':get('destination','plan_rwy'),
+            'star':get('general','star_ident'),'star_transition':get('general','star_trans'),
+            'approach':None,'route':get('general','route'),'airac':get('params','airac')}
 
 def fuel_uplift(plan, snapshot):
     """OFP ramp mass in kg, simulator FOB in kg; calculate only while on ground."""
@@ -95,6 +107,9 @@ class Operations:
             row=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone(); p=json.loads(row[0]) if row else None
             plan={'summary':e.plan_summary(p),'points':ow.route_points(p),'imported':row[1] if row else None}
             if p: plan.update({'origin':e.value(p,'origin','icao_code'),'destination':e.value(p,'destination','icao_code'),'flight':e.planned_callsign(p),'pax':e.value(p,'weights','pax_count')})
+            if p:
+                rev=ofp_cache.revision(row[0],row[1]); ready=ofp_cache.available(rev)
+                plan.update({'procedures':procedures(p),'pdf_revision':rev if ready else None,'pdf_status':'READY' if ready else 'UNAVAILABLE'})
             messages=db.execute('SELECT at,direction,callsign,body,status FROM messages ORDER BY id DESC LIMIT 50').fetchall()
         return {'version':e.VERSION,'sim':s,'running':running,'watch':watch,'config':config,'plan':plan,'fuel_uplift':fuel_uplift(p,s),'messages':messages,'logs':logs}
 
@@ -106,11 +121,11 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version='EXOPS'; sys_version=''
     def log_message(self,*a): pass
-    def respond(self,status,body,content='application/json'):
+    def respond(self,status,body,content='application/json',pdf=False):
         if not isinstance(body,bytes): body=json.dumps(body,ensure_ascii=False,allow_nan=False).encode()
         self.send_response(status); self.send_header('Content-Type',content); self.send_header('Content-Length',str(len(body)))
-        self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY')
-        self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','SAMEORIGIN' if pdf else 'DENY')
+        self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors "+("'self'" if pdf else "'none'")+"; base-uri 'none'; form-action 'self'")
         self.end_headers(); self.wfile.write(body)
     def permitted(self, public_navigation=False):
         # The static landing page contains no private state or session token.
@@ -130,6 +145,17 @@ class Handler(BaseHTTPRequestHandler):
             try: self.respond(200,self.server.ops.state())
             except (OSError,ValueError,e.Error): self.respond(503,{'error':'Local state unavailable'})
         elif path=='/api/session': self.respond(200,{'token':self.server.ops.token})
+        elif path=='/api/ofp.pdf':
+            try:
+                qs=parse_qs(urlsplit(self.path).query)
+                with contextlib.closing(e.Store().db) as db: row=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
+                if not row or qs.get('revision')!=[ofp_cache.revision(row[0],row[1])]: self.respond(404,{'error':'OFP changed or unavailable'}); return
+                data=ofp_cache.read(qs['revision'][0])
+                if data is None: self.respond(404,{'error':'Temporary PDF unavailable; import the OFP again'}); return
+                with contextlib.closing(e.Store().db) as db: current=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
+                if current!=row: self.respond(404,{'error':'OFP changed during download'}); return
+                self.respond(200,data,'application/pdf',pdf=True)
+            except (OSError, ValueError, e.Error): self.respond(502,{'error':'Unable to retrieve SimBrief PDF'})
         else: self.respond(404,{'error':'Not found'})
     def do_POST(self):
         if not self.permitted(): return
