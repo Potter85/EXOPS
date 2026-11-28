@@ -6,6 +6,14 @@ EXOPS is a lightweight executive aviation operations center for desktop flight s
 
 The original EXOPS code is licensed under the GNU General Public License, version 3 or later ([GPL-3.0-or-later](LICENSE)). The optional ChatGPT DevKit is not bundled and retains its own license. See [Dependencies](DEPENDENCIES.md) and [Third-party notices](THIRD_PARTY_NOTICES.md).
 
+## Debian package and desktop launcher
+
+The Debian package is a preview based on EXOPS 0.4.6. Install it with `sudo apt install ./exops_0.4.6~preview1_all.deb`. After installation open **EXOPS** from the application menu, or run `exops`. This starts the local dashboard if needed and opens the default browser. Click **Start operations** in Services to start the dispatcher. A second launch reuses a running EXOPS dashboard.
+
+For a first installation, configure your SimBrief alias and your own Hoppie addresses in a terminal with `exops configure`, then enter your Hoppie code locally with `exops set-hoppie`. Existing configuration and credentials are reused. Do not share your Hoppie code. The dashboard can also be opened in AviTab at `http://127.0.0.1:8765/`. The server runs in the background after the browser closes; stop operations in Services when done. The launcher logs to `~/.cache/exops/web-server.log` (or the XDG cache directory). To stop an installed systemd user service, run `systemctl --user stop exops-web.service`. A server started by the menu remains active until your session ends. If an older EXOPS instance already occupies port 8765, the launcher opens that instance; stop it first to use the packaged version.
+
+Optional AI remains separate and is not installed by the package: run `/usr/share/exops/setup-ai.sh` as your normal user, then `exops ai-login`. See DEPENDENCIES.md. Build the package from this source tree with `packaging/build-deb.sh`; this requires `dpkg-deb`.
+
 ## Quick start
 
 Stop any previous EXOPS server with Ctrl+C, or run `systemctl --user stop exops-web.service` if you installed the user service.
@@ -25,6 +33,12 @@ Run the configuration and credential commands only if you have not already confi
 Open `http://127.0.0.1:8765/` in AviTab Browser or Firefox. In Services, select OFP import, ATC Watch, ATIS Watch and optionally the ChatGPT dispatcher. Confirm the requested permissions and press **Start operations**. The dashboard is local only; no external hosting is required.
 
 For optional AI setup, use `./setup-ai.sh` on a fresh installation or `./setup-ai.sh --check` to audit an existing installation without reinstalling it. See [Dependencies](DEPENDENCIES.md). After testing the dashboard, optionally install the user service with `./install-web-service.sh`. Ensure Node is available in the service's PATH if using AI.
+
+## Fuel uplift estimate
+
+On Operations, EXOPS subtracts the live simulator fuel on board from the ramp/block fuel in the last imported SimBrief OFP. KG and LB plans are supported; values are converted to kilograms before calculating. On the ground, the result is divided by the density to estimate the litres to add. The display updates as fuel is added. A negative difference is shown as zero uplift with an excess warning; review the plan. If OFP data, units, simulator data or ground state are unavailable, no uplift is calculated. This is an estimate for simulation only: confirm the imported OFP, aircraft indications, fuel supplier density and any extra fuel.
+
+The default density is 0.800 kg/L and can be edited in the browser; the browser stores it locally when allowed. **It is an assumed value, not a measured local fuel density.** No verified density dataref is available in this version.
 
 ## Online operations
 

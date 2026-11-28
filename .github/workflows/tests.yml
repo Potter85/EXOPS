@@ -61,3 +61,41 @@ jobs:
             exit 0
           fi
           gh release create v0.4.5 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EXOPS v0.4.5 — Online Operations" --notes-file CHANGELOG.md
+
+  release-preview-046:
+    # A single preview on main after all offline checks pass.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: exops-release-preview-046
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check preview version
+        id: version
+        run: |
+          if grep -Fxq "VERSION = '0.4.6-preview1'" exops.py; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build Debian preview
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          set -eu
+          sh -n packaging/build-deb.sh
+          packaging/build-deb.sh "$RUNNER_TEMP/exops-release"
+          dpkg-deb --info "$RUNNER_TEMP/exops-release/exops_0.4.6~preview1_all.deb"
+      - name: Publish preview once
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if gh release view v0.4.6-preview1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.4.6-preview1 "$RUNNER_TEMP/exops-release/exops_0.4.6~preview1_all.deb" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "EXOPS v0.4.6 preview 1" --notes-file RELEASE-0.4.6-preview1.md

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=EXOPS
+Comment=Executive flight operations for desktop flight simulation
+Exec=exops
+Icon=exops
+Terminal=false
+Categories=Game;Simulation;
+StartupNotify=false

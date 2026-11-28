@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 preview 1
+
+- Add a Debian package and application menu launcher.
+- Show estimated ground fuel uplift from SimBrief block fuel and live fuel on board, with editable assumed density.
+- No verified aircraft fuel-density dataref; simulator and desktop testing remain outstanding.
+
 ## 0.4.5 — Online Operations
 
 - Focus on VATSIM flight following, CPDLC information, D-ATIS, weather, SimBrief and ACARS.

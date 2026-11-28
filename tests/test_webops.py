@@ -70,6 +70,7 @@ class WebTests(unittest.TestCase):
         with patch.object(e,'load_config',return_value={}),patch.object(e,'read_hoppie_token',return_value='secret'),patch.object(w.subprocess,'Popen') as popen,patch.object(w.threading,'Thread'):
             self.ops.start({'consent':True,'aiConsent':True,'ai':True,'atc':True,'atis':True,'import':True}); args=popen.call_args.args[0]; self.assertIn('--atc-watch',args); self.assertIn('--atis-watch',args); self.assertIn('--ai',args); self.assertNotIn('secret',args); self.assertNotIn('shell',popen.call_args.kwargs)
     def test_no_unknown_paths(self): self.assertEqual(self.req('/README.md')[0],404)
+
     def test_removed_ledger_endpoint(self):
         h={'Content-Type':'application/json','X-EXOPS-Token':self.ops.token}
         self.assertEqual(self.req('/api/economy',{},h)[0],404)
@@ -87,5 +88,28 @@ class WebTests(unittest.TestCase):
                 self.assertNotIn('economy',state)
                 with contextlib.closing(e.Store().db) as db:
                     self.assertEqual(db.execute('SELECT reference FROM economic_entries').fetchall(),[('legacy',)])
+
+
+class FuelUpliftTests(unittest.TestCase):
+    def test_mass_and_units(self):
+        s={'connected':True,'on_ground':1,'fuel_kg':2000}
+        kg=w.fuel_uplift({'params':{'units':'KGS'},'fuel':{'plan_ramp':'5000'}},s)
+        self.assertEqual(kg['uplift_kg'],3000)
+        lb=w.fuel_uplift({'params':{'units':'LBS'},'fuel':{'plan_ramp':'10000'}},s)
+        self.assertAlmostEqual(lb['target_kg'],4535.9237)
+        self.assertAlmostEqual(lb['uplift_kg'],2535.9237)
+    def test_never_suggest_negative_uplift(self):
+        p={'params':{'units':'KGS'},'fuel':{'plan_ramp':'1000'}}
+        result=w.fuel_uplift(p,{'connected':True,'on_ground':1,'fuel_kg':1200})
+        self.assertEqual((result['uplift_kg'],result['excess_kg']),(0,200))
+    def test_missing_or_inapplicable_values(self):
+        s={'connected':True,'on_ground':1,'fuel_kg':500}
+        for raw,unit in [('nan','KGS'),('0','KGS'),('2000','UNKNOWN'),(None,'KGS'),('-5','KGS')]:
+            self.assertEqual(w.fuel_uplift({'params':{'units':unit},'fuel':{'plan_ramp':raw}},s)['status'],'NO_OFP')
+        p={'params':{'units':'KGS'},'fuel':{'plan_ramp':'1000'}}
+        for sim in ({},{'connected':False,'fuel_kg':500},{'connected':True,'fuel_kg':float('nan')}, {'connected':True,'fuel_kg':-1}):
+            self.assertEqual(w.fuel_uplift(p,sim)['status'],'NO_FOB')
+        for ground in (None,0):
+            self.assertEqual(w.fuel_uplift(p,{'connected':True,'fuel_kg':500,'on_ground':ground})['status'],'NOT_GROUND')
 
 if __name__=='__main__': unittest.main()
