@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EXOPS 0.4.4 – simulation only, Python standard library."""
+"""EXOPS 0.4.5 – simulation only, Python standard library."""
 import argparse
 import contextlib
 import datetime as dt
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import fcntl
 import ops_watch as ow
 
-VERSION = '0.4.4'
+VERSION = '0.4.5'
 ROOT = Path(os.environ.get('XDG_CONFIG_HOME', Path.home()/'.config')) / 'exops'
 DATA = Path(os.environ.get('XDG_DATA_HOME', Path.home()/'.local/share')) / 'exops'
 SIMBRIEF = 'https://www.simbrief.com/api/xml.fetcher.php'
@@ -49,7 +49,7 @@ def request(url, params=None, post=False, timeout=15, local=False):
     query = urllib.parse.urlencode(params or {})
     if not post and query: url += '?' + query
     req = urllib.request.Request(url, data=query.encode() if post else None,
-        headers={'User-Agent': 'EXOPS/0.4.4 (flight simulation)', 'Accept': '*/*'})
+        headers={'User-Agent': 'EXOPS/0.4.5 (flight simulation)', 'Accept': '*/*'})
     opener = urllib.request.build_opener(NoRedirect(), *([urllib.request.ProxyHandler({})] if local else []))
     try:
         with opener.open(req, timeout=timeout) as r:
@@ -140,7 +140,7 @@ def value(p,*keys):
 
 def fetch_plan(alias):
     key='userid' if re.fullmatch(r'\d{1,7}',alias) else 'username'
-    p=json_request(SIMBRIEF,{key:alias,'client':'EXOPS-0.4.4','json':'v2'})
+    p=json_request(SIMBRIEF,{key:alias,'client':'EXOPS-0.4.5','json':'v2'})
     if not isinstance(p,dict) or not field(p,'origin','icao_code') or not field(p,'destination','icao_code'):
         raise Error('Nessun OFP valido: controlla alias e genera un piano in SimBrief.')
     return p

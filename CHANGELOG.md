@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.4.5 — Online Operations
+
+- Focus on VATSIM flight following, CPDLC information, D-ATIS, weather, SimBrief and ACARS.
+- Remove company accounting from the dashboard and backend. Existing local records are left untouched.
+- Translate project documentation into English.
+- Adopt GPL-3.0-or-later for original EXOPS code; keep the optional ChatGPT DevKit separately licensed.
+- Pin optional AI dependencies, add non-destructive dependency checks, strengthen privacy exclusions and introduce offline CI.
+- Retain read-only simulator telemetry and existing online operations.
+
+Validation: offline tests on Python 3.10 and 3.12 with Node 22. Live simulator and optional SDK installation require separate verification.

@@ -1,0 +1,63 @@
+name: Offline tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: "22"
+      - name: Syntax checks
+        run: |
+          sh -n setup-ai.sh install-web-service.sh exops
+          node --check ai_bridge.mjs
+          node --check scripts/prepare-ai-lock.mjs
+          node --check web/app.js
+      - name: Offline unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  release-045:
+    # One version only. Never publish from a pull request or a feature branch.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: exops-release-0.4.5
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish v0.4.5 once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if ! grep -Fxq "VERSION = '0.4.5'" exops.py; then
+            echo "Not version 0.4.5; skipping."
+            exit 0
+          fi
+          if gh release view v0.4.5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.4.5 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EXOPS v0.4.5 — Online Operations" --notes-file CHANGELOG.md

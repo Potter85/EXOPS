@@ -16,3 +16,15 @@ CL60_MTBF/
 *.zip
 *.tar.gz
 README-v*-reference.md
+
+*.pem
+*.key
+*.p12
+*.pfx
+chatgpt-auth.json
+chatgpt-host.json
+exops-cl650-probe.json
+web-watch.json
+config/
+data/
+siwc-devkit/

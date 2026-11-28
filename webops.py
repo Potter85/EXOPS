@@ -76,12 +76,7 @@ class Operations:
             plan={'summary':e.plan_summary(p),'points':ow.route_points(p),'imported':row[1] if row else None}
             if p: plan.update({'origin':e.value(p,'origin','icao_code'),'destination':e.value(p,'destination','icao_code'),'flight':e.planned_callsign(p),'pax':e.value(p,'weights','pax_count')})
             messages=db.execute('SELECT at,direction,callsign,body,status FROM messages ORDER BY id DESC LIMIT 50').fetchall()
-            import economy
-            ledger=economy.read(db)
-        return {'version':e.VERSION,'sim':s,'running':running,'watch':watch,'config':config,'plan':plan,'messages':messages,'economy':ledger,'logs':logs}
-    def record(self,opts):
-        import economy
-        with contextlib.closing(e.Store().db) as db: economy.record(db,opts)
+        return {'version':e.VERSION,'sim':s,'running':running,'watch':watch,'config':config,'plan':plan,'messages':messages,'logs':logs}
 
 
 class Server(ThreadingHTTPServer):
@@ -127,7 +122,6 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(opts,dict): raise ValueError()
             if path=='/api/start': self.server.ops.start(opts)
             elif path=='/api/stop': self.server.ops.stop()
-            elif path=='/api/economy': self.server.ops.record(opts)
             else: self.respond(404,{'error':'Not found'}); return
             self.respond(200,{'ok':True})
         except e.Error as err: self.respond(400,{'error':str(err)})
