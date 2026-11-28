@@ -3,3 +3,5 @@
 nav button{flex-shrink:0} @media(max-width:650px){body{font-size:16px}nav button{font-size:14px;min-height:44px}.metric span{font-size:12px}}
 
 .fuel-amount{font-size:30px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}.density-input{width:105px;height:40px;margin:0 0 0 8px;padding:6px 8px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:5px;font:inherit}
+
+#pdf-frame{width:100%;height:min(78vh,950px);min-height:450px;background:#fff;border:1px solid var(--line);border-radius:6px}a{color:var(--accent)}

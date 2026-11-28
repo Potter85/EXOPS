@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import exops as e
 import telemetry as t
+import ofp_cache as cache
 import webops as w
 
 class TelemetryTests(unittest.TestCase):
@@ -70,6 +71,17 @@ class WebTests(unittest.TestCase):
         with patch.object(e,'load_config',return_value={}),patch.object(e,'read_hoppie_token',return_value='secret'),patch.object(w.subprocess,'Popen') as popen,patch.object(w.threading,'Thread'):
             self.ops.start({'consent':True,'aiConsent':True,'ai':True,'atc':True,'atis':True,'import':True}); args=popen.call_args.args[0]; self.assertIn('--atc-watch',args); self.assertIn('--atis-watch',args); self.assertIn('--ai',args); self.assertNotIn('secret',args); self.assertNotIn('shell',popen.call_args.kwargs)
     def test_no_unknown_paths(self): self.assertEqual(self.req('/README.md')[0],404)
+    def test_pdf_viewer_reads_only_current_ofp_and_blocks_cross_site(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(e,'DATA',Path(folder)/'data'), patch.object(cache,'directory',return_value=Path(folder)), patch.object(cache,'download_pdf',return_value=b'%PDF-test') as download:
+                plan={'origin':{'icao_code':'LIRN'},'destination':{'icao_code':'LFMN'},'files':{'directory':'https://www.simbrief.com/ofp/flightplans/','pdf':{'link':'test.pdf'}}}
+                store=e.Store()
+                with contextlib.closing(store.db):
+                    store.save_plan(plan); row=store.db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
+                revision=cache.revision(row[0],row[1]); path='/api/ofp.pdf?revision='+revision
+                status,body=self.req(path); self.assertEqual((status,body),(200,b'%PDF-test'));download.assert_called_once()
+                self.assertEqual(self.req('/api/ofp.pdf?revision=wrong')[0],404)
+                self.assertEqual(self.req(path,headers={'Sec-Fetch-Site':'cross-site'})[0],403)
 
     def test_removed_ledger_endpoint(self):
         h={'Content-Type':'application/json','X-EXOPS-Token':self.ops.token}
@@ -111,5 +123,24 @@ class FuelUpliftTests(unittest.TestCase):
             self.assertEqual(w.fuel_uplift(p,sim)['status'],'NO_FOB')
         for ground in (None,0):
             self.assertEqual(w.fuel_uplift(p,{'connected':True,'fuel_kg':500,'on_ground':ground})['status'],'NOT_GROUND')
+
+class PlannedDocumentTests(unittest.TestCase):
+    def test_simbrief_pdf_url_is_strict(self):
+        plan={'files':{'directory':'http://www.simbrief.com/ofp/flightplans/','pdf':{'link':'LIRNLFMN_PDF_123.pdf'}}}
+        self.assertEqual(cache.pdf_url(plan),'https://www.simbrief.com/ofp/flightplans/LIRNLFMN_PDF_123.pdf')
+        for directory,name in [('https://evil.example/ofp/flightplans/','test.pdf'),('https://www.simbrief.com.evil.test/ofp/flightplans/','test.pdf'),('https://www.simbrief.com/ofp/flightplans/','../secret.pdf'),('https://www.simbrief.com/ofp/flightplans/','test.pdf?foo')]:
+            self.assertIsNone(cache.pdf_url({'files':{'directory':directory,'pdf':{'link':name}}}))
+    def test_planned_fields_and_missing_approach(self):
+        p={'origin':{'icao_code':'LIRN','plan_rwy':'24'},'destination':{'icao_code':'LFMN','plan_rwy':'04L'},'general':{'sid_ident':'TEST1A','star_ident':'TEST2B','star_trans':'ABC'}}
+        result=w.procedures(p)
+        self.assertEqual((result['departure_runway'],result['sid'],result['star'],result['star_transition']),('24','TEST1A','TEST2B','ABC'))
+        self.assertIsNone(result['approach'])
+    def test_binary_pdf_validation(self):
+        from io import BytesIO
+        stream=BytesIO(b'%PDF-1.7\nmock'); opener=unittest.mock.Mock(); opener.open.return_value=stream
+        with patch.object(cache.urllib.request,'build_opener',return_value=opener):
+            self.assertTrue(cache.download_pdf('https://www.simbrief.com/ofp/flightplans/x.pdf').startswith(b'%PDF-'))
+        opener.open.return_value=BytesIO(b'<html>bad</html>')
+        with patch.object(cache.urllib.request,'build_opener',return_value=opener),self.assertRaises(ValueError): cache.download_pdf('https://www.simbrief.com/ofp/flightplans/x.pdf')
 
 if __name__=='__main__': unittest.main()
