@@ -31,3 +31,33 @@ jobs:
           node --check web/app.js
       - name: Offline unit tests
         run: python3 -m unittest discover -s tests -v
+
+  release-045:
+    # One version only. Never publish from a pull request or a feature branch.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: exops-release-0.4.5
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish v0.4.5 once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if ! grep -Fxq "VERSION = '0.4.5'" exops.py; then
+            echo "Not version 0.4.5; skipping."
+            exit 0
+          fi
+          if gh release view v0.4.5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.4.5 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EXOPS v0.4.5 — Online Operations" --notes-file CHANGELOG.md
