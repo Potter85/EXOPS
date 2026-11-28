@@ -70,5 +70,22 @@ class WebTests(unittest.TestCase):
         with patch.object(e,'load_config',return_value={}),patch.object(e,'read_hoppie_token',return_value='secret'),patch.object(w.subprocess,'Popen') as popen,patch.object(w.threading,'Thread'):
             self.ops.start({'consent':True,'aiConsent':True,'ai':True,'atc':True,'atis':True,'import':True}); args=popen.call_args.args[0]; self.assertIn('--atc-watch',args); self.assertIn('--atis-watch',args); self.assertIn('--ai',args); self.assertNotIn('secret',args); self.assertNotIn('shell',popen.call_args.kwargs)
     def test_no_unknown_paths(self): self.assertEqual(self.req('/README.md')[0],404)
+    def test_removed_ledger_endpoint(self):
+        h={'Content-Type':'application/json','X-EXOPS-Token':self.ops.token}
+        self.assertEqual(self.req('/api/economy',{},h)[0],404)
+        status,body=self.req('/')
+        self.assertEqual(status,200); self.assertNotIn(b'data-tab="economy"',body)
+    def test_removed_ledger_state_preserves_legacy_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            with patch.object(e,'DATA',root/'data'),patch.object(e,'ROOT',root/'config'):
+                with contextlib.closing(e.Store().db) as db:
+                    db.execute('CREATE TABLE economic_entries (reference TEXT)')
+                    db.execute("INSERT INTO economic_entries VALUES ('legacy')")
+                    db.commit()
+                state=self.ops.state()
+                self.assertNotIn('economy',state)
+                with contextlib.closing(e.Store().db) as db:
+                    self.assertEqual(db.execute('SELECT reference FROM economic_entries').fetchall(),[('legacy',)])
 
 if __name__=='__main__': unittest.main()

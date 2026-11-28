@@ -1,13 +1,13 @@
-# Licenze e servizi di terzi
+# Third-party notices and services
 
-Il codice originale EXOPS è GPL-3.0-or-later. La licenza non si estende al codice, ai dati, ai marchi o ai servizi di terzi. Nessun SDK, asset proprietario o registro privato del simulatore è incluso nel repository.
+The original EXOPS code is GPL-3.0-or-later. That license does not extend to third-party code, data, trademarks or services. No third-party SDK, proprietary asset or private simulator record is bundled in this repository.
 
-- **Python / Node.js / npm:** runtime e strumenti installati separatamente, secondo le rispettive licenze. EXOPS core usa esclusivamente la libreria standard Python; il bridge AI usa le API standard Node.
-- **Sign in with ChatGPT DevKit:** [repository ufficiale](https://github.com/openai/sign-in-with-chatgpt-devkit) e [licenza al commit fissato](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE). Il DevKit ha licenza non commerciale distinta; l'interfaccia AI è opzionale e il core funziona senza di essa. La licenza del DevKit distingue il software scritto indipendentemente che comunica attraverso un'interfaccia. Non si attribuiscono al DevKit diritti GPL, né si limita l'uso commerciale del codice EXOPS GPL. Non distribuire un pacchetto combinato con il DevKit senza valutare la compatibilità delle licenze, gli obblighi di redistribuzione e le condizioni del servizio.
-- **VATSIM / VATSpy:** [VATSIM](https://vatsim.net/), [VATSpy data project](https://github.com/vatsimnetwork/vatspy-data-project). Le geometrie sono scaricate a runtime; rispettare i termini delle fonti e le licenze del dataset. EXOPS non ridistribuisce il dataset.
-- **Hoppie:** [ACARS](https://www.hoppie.nl/acars/), servizio esterno per simulazione, soggetto alle proprie regole.
-- **SimBrief / Navigraph:** [SimBrief](https://www.simbrief.com/); accesso alle funzioni pubbliche o autorizzate secondo i termini del servizio; nessun SDK proprietario incluso.
-- **Aviation Weather Center / D-ATIS relay:** [AWC](https://aviationweather.gov/) e [datis.clowd.io](https://datis.clowd.io/); fonti remote distinte da VATSIM. Verificare condizioni prima di ridistribuire i loro dati.
-- **X-Plane / Hot Start Challenger 650 / MTBF:** programmi separati. EXOPS comunica con API/dataref o legge file locali solo su richiesta; non redistribuisce il codice degli aeromobili o dello script MTBF.
+- **Python / Node.js / npm:** separately installed runtimes and tools subject to their respective licenses. EXOPS core uses only the Python standard library; the AI bridge uses standard Node APIs.
+- **Sign in with ChatGPT DevKit:** [official repository](https://github.com/openai/sign-in-with-chatgpt-devkit) and [license at the pinned commit](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE). The DevKit has a separate noncommercial license. The AI interface is optional and the core works without it. The DevKit license distinguishes independently authored software that communicates through an interface. No GPL rights are granted over the DevKit, and no noncommercial restriction is imposed on the original GPL-licensed EXOPS code. Do not redistribute a combined package with the DevKit without reviewing license compatibility, redistribution obligations and service terms.
+- **VATSIM / VATSpy:** [VATSIM](https://vatsim.net/) and [VATSpy data project](https://github.com/vatsimnetwork/vatspy-data-project). Geometry is downloaded at runtime. Respect the source terms and dataset licenses. EXOPS does not bundle the dataset.
+- **Hoppie:** [ACARS](https://www.hoppie.nl/acars/), an external simulation service governed by its own rules.
+- **SimBrief / Navigraph:** [SimBrief](https://www.simbrief.com/). Access public or authorized functions according to service terms; no proprietary SDK is bundled.
+- **Aviation Weather Center / D-ATIS relay:** [AWC](https://aviationweather.gov/) and [datis.clowd.io](https://datis.clowd.io/), external sources distinct from VATSIM. Review their terms before redistributing data.
+- **X-Plane / Hot Start Challenger 650 / MTBF:** separate programs. EXOPS reads APIs/datarefs and optionally reads local diagnostic files; it does not redistribute aircraft code or the MTBF script.
 
-Nessuna affiliazione, sponsorizzazione o approvazione dei servizi citati è implicata. EXOPS è destinato esclusivamente alla simulazione, non all'aviazione reale.
+No affiliation, sponsorship or endorsement by these services is implied. EXOPS is for flight simulation only, never real-world aviation.
