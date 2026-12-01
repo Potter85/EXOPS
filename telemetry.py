@@ -6,6 +6,32 @@ EXTRA = {
  'uuid':'CL650/afm/cur/uuid','registration':'CL650/afm/cur/reg','msn':'CL650/afm/cur/msn',
  'heading_deg':'sim/flightmodel/position/true_psi','replay':'sim/time/is_in_replay'}
 
+# These four words from controller 1 were compared with the user's CL650
+# EICAS in one observation. Values are still an experimental indication;
+# ARINC status/validity flags are not yet independently verified.
+FUEL_FIELDS=('FQTY_MN_L','FQTY_MN_R','FQTY_AUX','FQTY_TAIL')
+FUEL_REFS={'CL_FUEL_MARKER':'CL650/fuel/tank/mass'}
+for bus_key,bus in (('FSCU','FSCU-1'),('LDCU','L-DCU-2')):
+    for field in FUEL_FIELDS:
+        FUEL_REFS[bus_key+'_'+field]=f'abus/CL650/ARINC429/{bus}/words/FSCU/0/{field}'
+
+def fuel_choice(get,available,generic):
+    """Never substitute the generic total when CL650 indication is missing."""
+    is_cl650=any(key in available for key in FUEL_REFS)
+    if not is_cl650:
+        value=finite(generic)
+        return {'fuel_kg':value if value is not None and value>=0 else None,'fuel_source':'XPLANE_GENERIC'}
+    for bus in ('FSCU','LDCU'):
+        keys=[bus+'_'+name for name in FUEL_FIELDS]
+        if not all(key in available for key in keys): continue
+        values=[finite(get(key)) for key in keys]
+        if any(v is None or v<0 or v>12000 for v in values): continue
+        total=sum(values)
+        # All zero may mean the FSCU is not powered or valid; do not guess.
+        if 0<total<=12000:
+            return {'fuel_kg':total,'fuel_source':'CL650_FSCU1' if bus=='FSCU' else 'CL650_LDCU_FSCU1'}
+    return {'fuel_kg':None,'fuel_source':'CL650_FSCU_UNAVAILABLE'}
+
 # Units verified against the user's CL650 cruise probe and EICAS.
 ENGINE_FIELDS = {'N1':('n1_percent',1,0),'N2':('n2_percent',1,0),
  'ITT':('itt_c',1,-273.15),'OILP':('oil_psi',1/6894.757293,0),
@@ -64,7 +90,7 @@ class Reader:
                 v=next((v for v in ('v3','v2','v1') if v in caps.get('api',{}).get('versions',[])),None)
                 if not v: raise e.Error('Unsupported X-Plane API')
                 self.base=e.XP+'/api/'+v+'/datarefs'
-                allrefs=e.json_request(self.base,timeout=5,local=True)['data']; wanted={**e.REFS,**EXTRA,**(SYSTEM_REFS if self.full else {k:v for k,v in SYSTEM_REFS.items() if k.endswith("_FF")})}
+                allrefs=e.json_request(self.base,timeout=5,local=True)['data']; wanted={**e.REFS,**EXTRA,**FUEL_REFS,**(SYSTEM_REFS if self.full else {k:v for k,v in SYSTEM_REFS.items() if k.endswith("_FF")})}
                 lookup={r['name']:r for r in allrefs if isinstance(r,dict) and r.get('name') in wanted.values()}
                 self.refs={k:lookup[n] for k,n in wanted.items() if n in lookup}; self.expires=time.monotonic()+60
             def get(k):
@@ -73,6 +99,7 @@ class Reader:
                 try: return decode(e.json_request(f"{self.base}/{r['id']}/value",timeout=2,local=True).get('data'),r.get('value_type'))
                 except (e.Error,KeyError,TypeError,AttributeError): self.expires=0; return None
             first=get('uuid'); result={k:get(k) for k in (*e.REFS,*EXTRA) if k!='uuid'}
+            result.update(fuel_choice(get,self.refs,result.get('fuel_kg')))
             if self.full: result.update(systems(get))
             else:
                 flows=[]

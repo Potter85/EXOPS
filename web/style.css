@@ -4,4 +4,4 @@ nav button{flex-shrink:0} @media(max-width:650px){body{font-size:16px}nav button
 
 .fuel-amount{font-size:30px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}.density-input{width:105px;height:40px;margin:0 0 0 8px;padding:6px 8px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:5px;font:inherit}
 
-#pdf-frame{width:100%;height:min(78vh,950px);min-height:450px;background:#fff;border:1px solid var(--line);border-radius:6px}a{color:var(--accent)}
+.pdf-viewport{width:100%;max-height:75vh;overflow:auto;background:#303944;border:1px solid var(--line);border-radius:6px;margin-top:12px}.pdf-viewport img{display:block;width:100%;max-width:none;height:auto;margin:0 auto}.pdf-page-label{align-self:center;min-width:80px;text-align:center;font-variant-numeric:tabular-nums}a{color:var(--accent)}

@@ -137,3 +137,29 @@ jobs:
             exit 0
           fi
           gh release create v0.4.7-preview3 "$RUNNER_TEMP/exops-release/exops_0.4.7~preview3_all.deb" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "EXOPS v0.4.7 preview 3" --notes-file RELEASE-0.4.7-preview3.md
+
+  release-preview-047-5:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: exops-release-preview-047-5
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and publish preview once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if ! grep -Fxq "VERSION = '0.4.7-preview5'" exops.py; then exit 0; fi
+          if gh release view v0.4.7-preview5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          sh -n packaging/build-deb.sh
+          packaging/build-deb.sh "$RUNNER_TEMP/exops-release"
+          dpkg-deb --info "$RUNNER_TEMP/exops-release/exops_0.4.7~preview5_all.deb"
+          gh release create v0.4.7-preview5 "$RUNNER_TEMP/exops-release/exops_0.4.7~preview5_all.deb" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "EXOPS v0.4.7 preview 5" --notes-file RELEASE-0.4.7-preview5.md

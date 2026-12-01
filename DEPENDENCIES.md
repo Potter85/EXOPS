@@ -3,7 +3,7 @@
 ## Core (required)
 
 - Python 3.10 or newer, including sqlite3 and the standard library. No PyPI dependencies; pip, a virtual environment and Node.js are not required for ATC, weather, ACARS or the web dashboard.
-- Debian: `sudo apt install python3 ca-certificates`. Git is required for development. A systemd user service is optional.
+- Debian: `sudo apt install python3 ca-certificates`. The OFP page-image viewer also requires `poppler-utils` (installed automatically with the Debian package). Git is required for development. A systemd user service is optional.
 - X-Plane and external services remain separate. No additional simulator plugin is required.
 
 ## AI (optional)

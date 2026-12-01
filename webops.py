@@ -14,6 +14,30 @@ HERE=Path(__file__).resolve().parent
 PORT=8765
 ORIGINS={f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}
 HOSTS={f'127.0.0.1:{PORT}',f'localhost:{PORT}'}
+PDF_RENDER_SLOTS=threading.BoundedSemaphore(2)
+
+def pdf_process(args,data,timeout=20):
+    """Render only local cached PDFs; no shell or extra persistent files."""
+    if not PDF_RENDER_SLOTS.acquire(timeout=2): raise e.Error('PDF viewer is busy')
+    try:
+        try: result=subprocess.run(args,input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=timeout,check=False,env={**os.environ,'LC_ALL':'C'})
+        except (OSError,subprocess.TimeoutExpired) as exc: raise e.Error('PDF renderer unavailable') from exc
+        if result.returncode or len(result.stdout)>20_000_000: raise e.Error('Could not render PDF')
+        return result.stdout
+    finally: PDF_RENDER_SLOTS.release()
+
+def pdf_page_count(data):
+    info=pdf_process(['pdfinfo','-'],data)
+    match=re.search(rb'^Pages:\s*(\d+)\s*$',info,re.M)
+    count=int(match[1]) if match else 0
+    if not 1<=count<=500: raise e.Error('PDF page count unavailable')
+    return count
+
+def pdf_page_image(data,page):
+    if type(page) is not int or not 1<=page<=500: raise e.Error('Invalid page')
+    image=pdf_process(['pdftoppm','-f',str(page),'-l',str(page),'-scale-to','1800','-singlefile','-png'],data)
+    if not image.startswith(b'\x89PNG\r\n\x1a\n'): raise e.Error('PDF page unavailable')
+    return image
 
 def procedures(plan):
     def get(*keys):
@@ -145,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             try: self.respond(200,self.server.ops.state())
             except (OSError,ValueError,e.Error): self.respond(503,{'error':'Local state unavailable'})
         elif path=='/api/session': self.respond(200,{'token':self.server.ops.token})
-        elif path=='/api/ofp.pdf':
+        elif path in ('/api/ofp.pdf','/api/ofp-info','/api/ofp-page.png'):
             try:
                 qs=parse_qs(urlsplit(self.path).query)
                 with contextlib.closing(e.Store().db) as db: row=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
@@ -154,7 +178,16 @@ class Handler(BaseHTTPRequestHandler):
                 if data is None: self.respond(404,{'error':'Temporary PDF unavailable; import the OFP again'}); return
                 with contextlib.closing(e.Store().db) as db: current=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
                 if current!=row: self.respond(404,{'error':'OFP changed during download'}); return
-                self.respond(200,data,'application/pdf',pdf=True)
+                if path=='/api/ofp-info':
+                    body={'pages':pdf_page_count(data)}; content='application/json'
+                elif path=='/api/ofp-page.png':
+                    pages=qs.get('page',[])
+                    if len(pages)!=1 or not re.fullmatch(r'[1-9][0-9]{0,2}',pages[0]): self.respond(400,{'error':'Invalid page'}); return
+                    body=pdf_page_image(data,int(pages[0])); content='image/png'
+                else: body=data; content='application/pdf'
+                with contextlib.closing(e.Store().db) as db: current=db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
+                if current!=row: self.respond(404,{'error':'OFP changed during rendering'}); return
+                self.respond(200,body,content,pdf=(path=='/api/ofp.pdf'))
             except (OSError, ValueError, e.Error): self.respond(502,{'error':'Unable to retrieve SimBrief PDF'})
         else: self.respond(404,{'error':'Not found'})
     def do_POST(self):

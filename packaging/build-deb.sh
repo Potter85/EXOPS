@@ -10,12 +10,12 @@ trap 'rm -rf "$stage"' EXIT HUP INT TERM
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/exops/web" "$stage/usr/share/exops/scripts" "$stage/usr/share/applications" "$stage/usr/share/icons/hicolor/scalable/apps" "$stage/usr/share/doc/exops"
 cat > "$stage/DEBIAN/control" <<'EOF'
 Package: exops
-Version: 0.4.7~preview3
+Version: 0.4.7~preview5
 Section: games
 Priority: optional
 Architecture: all
 Maintainer: EXOPS contributors <noreply@invalid.example>
-Depends: python3 (>= 3.10), ca-certificates, xdg-utils
+Depends: python3 (>= 3.10), ca-certificates, xdg-utils, poppler-utils
 Recommends: zenity
 Description: Local flight simulation operations center
  EXOPS offers a local dashboard, ACARS and VATSIM flight following.
@@ -31,4 +31,4 @@ install -m 644 "$root/packaging/exops.desktop" "$stage/usr/share/applications/ex
 install -m 644 "$root/packaging/exops.svg" "$stage/usr/share/icons/hicolor/scalable/apps/exops.svg"
 install -m 644 "$root"/README.md "$root"/DEPENDENCIES.md "$root"/THIRD_PARTY_NOTICES.md "$root"/CHANGELOG.md "$stage/usr/share/doc/exops/"
 install -m 644 "$root/LICENSE" "$stage/usr/share/doc/exops/copyright"
-dpkg-deb --root-owner-group --build "$stage" "$out/exops_0.4.7~preview3_all.deb"
+dpkg-deb --root-owner-group --build "$stage" "$out/exops_0.4.7~preview5_all.deb"

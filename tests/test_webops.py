@@ -80,6 +80,10 @@ class WebTests(unittest.TestCase):
                     store.save_plan(plan); row=store.db.execute('SELECT body,imported FROM plan WHERE id=1').fetchone()
                 revision=cache.revision(row[0],row[1]); path='/api/ofp.pdf?revision='+revision
                 status,body=self.req(path); self.assertEqual((status,body),(200,b'%PDF-test'));download.assert_called_once()
+                with patch.object(w,'pdf_page_count',return_value=2),patch.object(w,'pdf_page_image',return_value=b'PNGDATA') as render:
+                    status,body=self.req('/api/ofp-info?revision='+revision); self.assertEqual(status,200);self.assertEqual(json.loads(body)['pages'],2)
+                    status,body=self.req('/api/ofp-page.png?revision='+revision+'&page=2');self.assertEqual((status,body),(200,b'PNGDATA'));render.assert_called_once_with(b'%PDF-test',2)
+                    self.assertEqual(self.req('/api/ofp-page.png?revision='+revision+'&page=-1')[0],400)
                 self.assertEqual(self.req('/api/ofp.pdf?revision=wrong')[0],404)
                 self.assertEqual(self.req(path,headers={'Sec-Fetch-Site':'cross-site'})[0],403)
 
