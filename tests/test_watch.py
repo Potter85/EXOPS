@@ -90,7 +90,7 @@ class WatchTests(unittest.TestCase):
         fetch=Mock(return_value=FEED); raw=Mock(side_effect=lambda url,*a,**k:'LEBB 280700Z 00000KT CAVOK' if url.endswith('metar') or url.endswith('/LEBB') else 'TAF LEBB TEST')
         with tempfile.TemporaryDirectory() as tmp:
             svc=w.Services(fetch,raw,tmp,lambda:10)
-            self.assertIn('NO D-ATIS AVAILABLE',svc.report('LEBB','DEP')); self.assertIn('METAR LEBB',svc.report('LEBB','DEP')); self.assertEqual(raw.call_count,2);self.assertEqual(fetch.call_count,1)
+            self.assertEqual(svc.report('LEBB','DEP'),'METAR VATSIM. LEBB 280700Z 00000KT CAVOK'); self.assertEqual(svc.report('LEBB','DEP'),'METAR VATSIM. LEBB 280700Z 00000KT CAVOK'); self.assertEqual(raw.call_count,1);self.assertEqual(fetch.call_count,1)
     def test_priority(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw=Mock(); svc=w.Services(Mock(),raw,tmp)
@@ -101,6 +101,21 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(watch.pop(),(('atis','DEP'),'ATIS A'));watch.tick(PLAN,SNAP,'mission',now=60);self.assertIsNone(watch.pop())
         svc.report.return_value='ATIS B';watch.tick(PLAN,SNAP,'mission',now=120);self.assertEqual(watch.pop()[1],'ATIS B')
         watch.enable('atis',False);watch.tick(PLAN,SNAP,'mission',now=180);self.assertIsNone(watch.pop())
+    def test_metar_reissues_do_not_spam(self):
+        svc=Mock();svc.feed.return_value=FEED;svc.airports={}
+        svc.report.return_value='METAR VATSIM. LEBB 280700Z 00000KT CAVOK'
+        watch=w.Watch(svc,atis=True);watch.tick(PLAN,SNAP,'m',now=0)
+        self.assertIsNotNone(watch.pop())
+        svc.report.return_value='METAR XPLANE. LEBB 280730Z 00000KT CAVOK RMK TEST'
+        watch.tick(PLAN,SNAP,'m',now=60);self.assertIsNone(watch.pop())
+        svc.report.return_value='METAR VATSIM. LEBB 280800Z 18010KT CAVOK'
+        watch.tick(PLAN,SNAP,'m',now=120);self.assertIn('18010KT',watch.pop()[1])
+    def test_long_metar_one_packet(self):
+        text='METAR VATSIM. LEBB 280700Z 00000KT CAVOK RMK '+'TEST '*100
+        parts=w.split_body('DEMOOPS',text)
+        self.assertEqual(len(parts),1)
+        self.assertIn('RMK OMITTED.',parts[0])
+        self.assertLessEqual(len(e.company_text('DEMOOPS',parts[0])),220)
     def test_arrival_automatic(self):
         svc=Mock();svc.feed.return_value=FEED;svc.airports={};svc.report.return_value='ARR ATIS'
         watch=w.Watch(svc,atis=True);watch.tick(PLAN,{'latitude':42,'longitude':11,'on_ground':0,'groundspeed_mps':170},'m',now=0)
