@@ -461,6 +461,7 @@ class Dispatcher:
             product=next((v for v in ('METAR','TAF') if cmd.startswith('REQ '+v)),None)
             if product:
                 report,source=self.services.wx_source(airport,product)
+                if product=='METAR': return ow.metar_report(airport,report,source)
                 return f'{airport} {product} SOURCE {source}. '+(report or 'UNAVAILABLE.')
             return self.services.report(airport,'ARR' if kind=='ALT' else kind)
         if cmd in ('REQ ATC','REQ ATC AHEAD','REQ ATC DEP','REQ ATC DEST','REQ CPDLC'):
