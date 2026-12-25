@@ -1,6 +1,7 @@
 """Read-only simulated flight following; no Hoppie or AI calls here."""
 import datetime as dt
 import math
+import os
 import re
 import time
 from pathlib import Path
@@ -220,9 +221,54 @@ def controller_rows(feed,plan,snapshot,mapping,geometry,airports):
 def atc_report(r,event=''):
     return 'VATSIM ADVISORY. '+r['callsign'].replace('_',' ')+' '+event+' FREQ '+r['frequency']+'. '+('CPDLC LOGON '+r['cpdlc']+' (PUBLISHED).' if r['cpdlc'] else 'CPDLC NOT CONFIRMED.')+f" {r['area']} {r['distance_nm']} NM."+(f" EST {r['eta_min']} MIN." if r['eta_min'] is not None else '')+' NOT ATC CLEARANCE.'
 
+def metar_lines(raw,airport):
+    """Return individual, normalized reports for exactly this ICAO."""
+    if not icao(airport): return []
+    reports=[]
+    for line in str(raw or '').splitlines():
+        line=clean(line).upper().rstrip('=').rstrip()
+        m=re.fullmatch(r'(?:(?:METAR|SPECI) )?('+airport+r' \d{6}Z\b.+)',line)
+        if m and not re.search(r'\b[A-Z]{4} \d{6}Z\b',m[1][12:]):
+            reports.append(m[1])
+    return reports
+
+def xplane_metar(root,airport):
+    """Read recent downloaded X-Plane Real Weather METARs, not synthesized sim weather."""
+    folder=Path(root)/'Output'/'real weather'
+    now=dt.datetime.now(dt.timezone.utc)
+    candidates=[]
+    try:
+        paths=sorted(folder.glob('METAR*.txt'),key=lambda p:p.stat().st_mtime,reverse=True)[:8]
+        for path in paths:
+            try:
+                if time.time()-path.stat().st_mtime>6*3600: continue
+                if path.stat().st_size>32*1024*1024: continue
+                for report in metar_lines(path.read_text(encoding='ascii',errors='replace'),airport):
+                    stamp=report.split()[1]
+                    for offset in (-1,0,1):
+                        month=(now.year*12+now.month-1)+offset
+                        try:
+                            observed=dt.datetime(month//12,month%12+1,int(stamp[:2]),int(stamp[2:4]),int(stamp[4:6]),tzinfo=dt.timezone.utc)
+                        except ValueError: continue
+                        age=(now-observed).total_seconds()
+                        if -900<=age<=3*3600:
+                            candidates.append((observed,path.stat().st_mtime,report))
+            except OSError: continue
+    except OSError: return None
+    return max(candidates)[2] if candidates else None
+
+def metar_report(airport,report,source):
+    return 'METAR '+source+'. '+report if report else 'METAR '+airport+' UNAVAILABLE.'
+
+def weather_signature(report):
+    """Suppress reissues with only a new observation time, remarks or source."""
+    m=re.fullmatch(r'METAR (?:VATSIM|XPLANE)\. ([A-Z]{4}) \d{6}Z (.+)',report)
+    if m: return ('METAR',m[1],m[2].split(' RMK ',1)[0].rstrip('= '))
+    return report
+
 class Services:
-    def __init__(self,fetch_json,fetch_text,cache_dir,clock=time.monotonic):
-        self.json=fetch_json; self.text=fetch_text; self.path=Path(cache_dir); self.clock=clock; self.cache={}; self.mapping={}; self.geometry={}; self.airports={}; self.geo_attempt=-1e20; self.geo_ok=False
+    def __init__(self,fetch_json,fetch_text,cache_dir,clock=time.monotonic,xplane_dir=None):
+        self.xplane_dir=Path(xplane_dir) if xplane_dir is not None else Path(os.environ.get('EXOPS_XPLANE_DIR',Path.home()/'X-Plane 12')); self.json=fetch_json; self.text=fetch_text; self.path=Path(cache_dir); self.clock=clock; self.cache={}; self.mapping={}; self.geometry={}; self.airports={}; self.geo_attempt=-1e20; self.geo_ok=False
     def cached(self,key,ttl,fn):
         old=self.cache.get(key); now=self.clock()
         if old and now-old[0]<ttl: return old[1]
@@ -262,12 +308,16 @@ class Services:
                 try:
                     raw=self.text(url,params,timeout=10).strip()
                     if not raw or raw.startswith(('<','{','[')) or not re.search(r'\b'+airport+r'\b',raw): return None
-                    if product=='METAR' and not re.match(r'^(?:(?:METAR|SPECI) )?'+airport+r' \d{6}Z\b',raw): return None
+                    if product=='METAR':
+                        reports=metar_lines(raw,airport)
+                        return reports[-1] if reports else None
                     return clean(raw)[:1800]
                 except Exception: return None
             if product=='METAR':
                 r=read('https://metar.vatsim.net/'+airport,{})
                 if r: return r,'VATSIM'
+                r=xplane_metar(self.xplane_dir,airport)
+                return (r,'XPLANE') if r else (None,'NONE')
             r=read(AWC+product.lower(),{'ids':airport,'format':'raw'})
             return (r,'AWC') if r else (None,'NONE')
         return self.cached((airport,product),300,get) or (None,'NONE')
@@ -275,19 +325,12 @@ class Services:
         return self.wx_source(airport,product)[0]
     def atis(self,airport,kind,feed=None):
         feed=self.feed() if feed is None else feed
-        a=atis_from_vatsim(feed or {},airport,kind)
-        if a: return a
-        # Only published US relay coverage, no calls to unknown/private Navigraph endpoints.
-        if airport.startswith(('K','PH','PA')):
-            rows=self.cached(('real',airport),300,lambda:self.json(DATIS+airport,timeout=8))
-            a=real_atis(rows,airport,kind)
-            if a: return a
-        return None
+        return atis_from_vatsim(feed or {},airport,kind)
     def report(self,airport,kind,feed=None):
         a=self.atis(airport,kind,feed)
         if a: return atis_report(a)
-        metar,ms=self.wx_source(airport,'METAR'); taf,ts=self.wx_source(airport,'TAF')
-        return f'{airport} {kind}. NO D-ATIS AVAILABLE. WX ONLY. RWY NOT CONFIRMED. METAR '+(metar or 'UNAVAILABLE')+' (SOURCE '+ms+'). TAF '+(taf or 'UNAVAILABLE')+' (SOURCE '+ts+').'
+        metar,source=self.wx_source(airport,'METAR')
+        return metar_report(airport,metar,source)
 
 class Watch:
     """One live session. Dedupe snapshots and queue only current notifications."""
@@ -351,10 +394,14 @@ class Watch:
                 if not active:
                     self.pending.pop(k,None); continue
                 report=self.services.report(ap,kind,feed or {})
-                if 'METAR UNAVAILABLE. TAF UNAVAILABLE' in report:
+                if report.startswith('METAR ') and report.endswith(' UNAVAILABLE.'):
                     self.pending.pop(k,None); continue
-                if self.seen_atis.get(k)!=report:
-                    self.seen_atis[k]=report; self.pending[k]=report
+                previous=self.seen_atis.get(k)
+                self.seen_atis[k]=report
+                if previous is None or weather_signature(previous)!=weather_signature(report):
+                    self.pending[k]=report
+                elif k in self.pending:
+                    self.pending[k]=report
     def pop(self):
         if not self.pending: return None
         # ATIS first so a busy FIR does not starve the airport bulletin.
@@ -367,6 +414,12 @@ def split_body(station,text,limit=220,max_parts=8):
     text=re.sub(r'[^A-Z0-9 .,/+?:()=\-]', ' ', ' '.join(str(text).upper().split()))
     text=' '.join(text.split()); room=limit-len('FROM '+station+'. ')
     if len(text)<=room: return [text]
+    if text.startswith(('METAR VATSIM. ','METAR XPLANE. ')):
+        core=text.split(' RMK ',1)[0]
+        if core!=text and len(core+' RMK OMITTED.')<=room:
+            return [core+' RMK OMITTED.']
+        suffix=' REPORT TRUNCATED.'
+        return [core[:room-len(suffix)].rsplit(' ',1)[0]+suffix]
     room-=len('PART 8/8. '); chunks=[]
     while text and len(chunks)<max_parts:
         if len(text)<=room: chunks.append(text); text=''; break
